@@ -10,11 +10,13 @@ export interface OnboardingPayload {
 
 export interface AuthContextValue {
   isConfigured: boolean
+  isFallbackMode: boolean
   session: Session | null
   user: User | null
   profile: Profile | null
   loading: boolean
   authError: string | null
+  activateFallbackMode: () => void
   signInWithGoogle: () => Promise<void>
   completeOnboarding: (payload: OnboardingPayload) => Promise<{ ok: boolean; error?: string }>
   refreshProfile: () => Promise<void>
