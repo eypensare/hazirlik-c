@@ -1,3 +1,5 @@
+import { copyFileSync, existsSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
@@ -32,16 +34,29 @@ const DEV_CSP = [
   "object-src 'none'",
 ].join('; ')
 
-function cspHtmlPlugin(): Plugin {
+function cspAndSpaPagesPlugin(): Plugin {
   let isBuild = false
+  let outDir = 'dist'
+
   return {
-    name: 'mhc-csp-html',
+    name: 'mhc-csp-and-ghpages',
     configResolved(config) {
       isBuild = config.command === 'build'
+      outDir = config.build.outDir
     },
     transformIndexHtml(html) {
       const policy = isBuild ? PROD_CSP : DEV_CSP
       return html.replace('__CSP_CONTENT__', policy)
+    },
+    closeBundle() {
+      if (!isBuild) return
+      const resolvedOut = resolve(outDir)
+      const indexFile = resolve(resolvedOut, 'index.html')
+      if (existsSync(indexFile)) {
+        // GitHub Pages SPA yönlendirmesi: satır içi script gerektirmeden CSP uyumlu 404.html kopyası
+        copyFileSync(indexFile, resolve(resolvedOut, '404.html'))
+        writeFileSync(resolve(resolvedOut, '.nojekyll'), '')
+      }
     },
   }
 }
@@ -53,34 +68,40 @@ const securityHeaders = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), cspHtmlPlugin()],
-  build: {
-    rolldownOptions: {
-      output: {
-        codeSplitting: {
-          groups: [
-            {
-              name: 'vendor-supabase',
-              test: /node_modules[\\/]@supabase/,
-            },
-            {
-              name: 'vendor-ui',
-              test: /node_modules[\\/](lucide-react|zod)/,
-            },
-          ],
+export default defineConfig(({ command }) => {
+  const base =
+    process.env.VITE_BASE_PATH || (command === 'build' ? '/hazirlik-c/' : '/')
+
+  return {
+    base,
+    plugins: [react(), tailwindcss(), cspAndSpaPagesPlugin()],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-supabase',
+                test: /node_modules[\\/]@supabase/,
+              },
+              {
+                name: 'vendor-ui',
+                test: /node_modules[\\/](lucide-react|zod)/,
+              },
+            ],
+          },
         },
       },
     },
-  },
-  server: {
-    headers: securityHeaders,
-  },
-  preview: {
-    headers: securityHeaders,
-  },
-  test: {
-    environment: 'jsdom',
-    globals: true,
-  },
+    server: {
+      headers: securityHeaders,
+    },
+    preview: {
+      headers: securityHeaders,
+    },
+    test: {
+      environment: 'jsdom',
+      globals: true,
+    },
+  }
 })
