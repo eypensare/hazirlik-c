@@ -29,8 +29,14 @@ function formatBytes(bytes: number | null): string {
 }
 
 export function PdfArchiveSection({ isAdmin, isRestricted }: PdfArchiveSectionProps) {
-  const { pdfs, savePdfItem, deletePdfItem, resolvePdfAccessUrl, pushToast } =
-    usePortal()
+  const {
+    isFallbackMode,
+    pdfs,
+    savePdfItem,
+    deletePdfItem,
+    resolvePdfAccessUrl,
+    pushToast,
+  } = usePortal()
 
   const [subjectFilter, setSubjectFilter] = useState<SubjectFilter>('ALL')
   const [searchQuery, setSearchQuery] = useState<string>('')
@@ -117,7 +123,11 @@ export function PdfArchiveSection({ isAdmin, isRestricted }: PdfArchiveSectionPr
     try {
       const res = await resolvePdfAccessUrl(pdf)
       if (!res.url) {
-        pushToast('Önizleme Hatası', res.error ?? 'PDF açılamadı.', 'error')
+        pushToast(
+          isFallbackMode ? 'Önizleme Modu' : 'Önizleme Hatası',
+          res.error ?? 'PDF açılamadı.',
+          isFallbackMode ? 'warning' : 'error'
+        )
         return
       }
       const safeEmbed = toSafePdfPreviewUrl(res.url)
@@ -138,7 +148,11 @@ export function PdfArchiveSection({ isAdmin, isRestricted }: PdfArchiveSectionPr
     try {
       const res = await resolvePdfAccessUrl(pdf)
       if (!res.url) {
-        pushToast('İndirme Hatası', res.error ?? 'PDF bağlantısı alınamadı.', 'error')
+        pushToast(
+          isFallbackMode ? 'Önizleme Modu' : 'İndirme Hatası',
+          res.error ?? 'PDF bağlantısı alınamadı.',
+          isFallbackMode ? 'warning' : 'error'
+        )
         return
       }
       window.open(res.url, '_blank', 'noopener,noreferrer')
