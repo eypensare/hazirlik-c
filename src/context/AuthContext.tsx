@@ -155,10 +155,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInWithGoogle = useCallback(async () => {
     if (!supabase) return
     setAuthError(null)
+    const redirectTo = new URL(
+      import.meta.env.BASE_URL,
+      window.location.origin
+    ).toString()
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: window.location.origin,
+        redirectTo,
         queryParams: {
           prompt: 'select_account',
         },
