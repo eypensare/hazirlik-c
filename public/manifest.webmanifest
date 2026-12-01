@@ -1,0 +1,26 @@
+{
+  "name": "Yıldız Teknik Üniversitesi Maçka Mesleki ve Teknik Anadolu Lisesi — Hazırlık C Portalı",
+  "short_name": "YTÜ Maçka • Hazırlık C",
+  "description": "Yıldız Teknik Üniversitesi Maçka Mesleki ve Teknik Anadolu Lisesi Hazırlık C sınıfı canlı ders programı, ödev takibi ve ders PDF arşivi.",
+  "lang": "tr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#070D1F",
+  "theme_color": "#070D1F",
+  "icons": [
+    {
+      "src": "https://i.ibb.co/Q7v8LSGr/ytumackamtal.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "https://i.ibb.co/Q7v8LSGr/ytumackamtal.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
