@@ -6,6 +6,13 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import {
+  buildFallbackPortalData,
+  isSupabaseUnreachableError,
+  loadDemoCompletedTaskIds,
+  PREVIEW_WRITE_DISABLED_MESSAGE,
+  saveDemoCompletedTaskIds,
+} from '../data/fallbackData'
 import { supabase, supabaseProjectUrl } from '../lib/supabase'
 import {
   loadUserPortalCache,
@@ -45,10 +52,11 @@ const DEFAULT_ANNOUNCEMENT_TEXT =
   'Hoş geldiniz! Yıldız Teknik Üniversitesi Maçka Mesleki ve Teknik Anadolu Lisesi Hazırlık C Portalı üzerinden canlı ders programını, ödevleri ve ders PDF arşivini takip edebilirsiniz.'
 
 export function PortalProvider({ children }: { children: ReactNode }) {
-  const { user, profile } = useAuth()
+  const { user, profile, isFallbackMode, activateFallbackMode } = useAuth()
 
   const canReadBasicPortal = Boolean(
-    user &&
+    !isFallbackMode &&
+      user &&
       profile &&
       isProfileOnboarded(profile) &&
       (profile.status === 'active' || profile.status === 'restricted')
@@ -56,9 +64,17 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   const isActiveAccount = Boolean(canReadBasicPortal && profile?.status === 'active')
   const isAdminAccount = Boolean(isActiveAccount && profile?.role === 'admin')
 
+  const fallbackDataset = useMemo(
+    () => (isFallbackMode ? buildFallbackPortalData() : null),
+    [isFallbackMode]
+  )
+
   const initialCache = useMemo(
-    () => (user && canReadBasicPortal ? loadUserPortalCache(user.id) : null),
-    [user, canReadBasicPortal]
+    () =>
+      !isFallbackMode && user && canReadBasicPortal
+        ? loadUserPortalCache(user.id)
+        : null,
+    [isFallbackMode, user, canReadBasicPortal]
   )
 
   const [announcement, setAnnouncement] = useState<Announcement | null>(
@@ -75,11 +91,14 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   const [completedIdsArr, setCompletedIdsArr] = useState<string[]>(() =>
     isActiveAccount ? (initialCache?.completedTaskIds ?? []) : []
   )
+  const [demoCompletedIdsArr, setDemoCompletedIdsArr] = useState<string[]>(() =>
+    isFallbackMode ? loadDemoCompletedTaskIds() : []
+  )
   const [syncState, setSyncState] = useState<SyncState>(
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced'
   )
   const [initialLoading, setInitialLoading] = useState<boolean>(
-    () => Boolean(canReadBasicPortal && !initialCache)
+    () => Boolean(!isFallbackMode && canReadBasicPortal && !initialCache)
   )
   const [toasts, setToasts] = useState<ToastMessage[]>([])
 
@@ -118,11 +137,16 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     []
   )
 
+  const notifyPreviewReadOnly = useCallback(() => {
+    pushToast('Önizleme Modu', PREVIEW_WRITE_DISABLED_MESSAGE, 'warning')
+  }, [pushToast])
+
   const persistSnapshot = useCallback(
     (next?: Partial<typeof snapshotRef.current>) => {
-      if (!user || !canReadBasicPortal) return
+      if (isFallbackMode || !user || !canReadBasicPortal) return
       const cur = { ...snapshotRef.current, ...next }
       saveUserPortalCache(user.id, {
+        profile,
         announcement: cur.announcement,
         tasks: cur.tasks,
         events: cur.events,
@@ -131,13 +155,23 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         completedTaskIds: isActiveAccount ? cur.completedIdsArr : [],
       })
     },
-    [user, canReadBasicPortal, isActiveAccount]
+    [isFallbackMode, user, profile, canReadBasicPortal, isActiveAccount]
   )
 
   const refreshAll = useCallback(async () => {
+    if (isFallbackMode) {
+      setDemoCompletedIdsArr(loadDemoCompletedTaskIds())
+      setSyncState('offline')
+      return
+    }
+
     if (!supabase || !user || !canReadBasicPortal) return
 
     if (!navigator.onLine) {
+      const existingCache = loadUserPortalCache(user.id)
+      if (!existingCache) {
+        activateFallbackMode()
+      }
       setSyncState('offline')
       return
     }
@@ -159,7 +193,12 @@ export function PortalProvider({ children }: { children: ReactNode }) {
 
       const [annRes, tasksRes, eventsRes, holidaysRes] = await Promise.all(basePromises)
 
-      if (annRes.error || tasksRes.error || eventsRes.error || holidaysRes.error) {
+      const firstErr =
+        annRes.error ?? tasksRes.error ?? eventsRes.error ?? holidaysRes.error
+      if (firstErr) {
+        if (isSupabaseUnreachableError(firstErr) && !loadUserPortalCache(user.id)) {
+          activateFallbackMode()
+        }
         setSyncState('offline')
         return
       }
@@ -197,6 +236,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       setCompletedIdsArr(nextCompletedIds)
 
       saveUserPortalCache(user.id, {
+        profile,
         announcement: nextAnn,
         tasks: nextTasks,
         events: nextEvents,
@@ -206,14 +246,24 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       })
 
       setSyncState('synced')
-    } catch {
+    } catch (err) {
+      if (isSupabaseUnreachableError(err) && !loadUserPortalCache(user.id)) {
+        activateFallbackMode()
+      }
       setSyncState('offline')
     }
-  }, [user, canReadBasicPortal, isActiveAccount])
+  }, [
+    isFallbackMode,
+    user,
+    profile,
+    canReadBasicPortal,
+    isActiveAccount,
+    activateFallbackMode,
+  ])
 
   // İlk yükleme ve hesap durumu yenilemesi
   useEffect(() => {
-    if (!user || !canReadBasicPortal) return
+    if (isFallbackMode || !user || !canReadBasicPortal) return
     let active = true
     Promise.resolve()
       .then(() => refreshAll())
@@ -223,11 +273,11 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false
     }
-  }, [user, canReadBasicPortal, refreshAll])
+  }, [isFallbackMode, user, canReadBasicPortal, refreshAll])
 
   // Çevrimiçi / Çevrimdışı ve sekme görünürlük dinleyicileri
   useEffect(() => {
-    if (!canReadBasicPortal) return
+    if (isFallbackMode || !canReadBasicPortal) return
 
     const onOnline = () => {
       void refreshAll()
@@ -250,12 +300,12 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('offline', onOffline)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [canReadBasicPortal, refreshAll])
+  }, [isFallbackMode, canReadBasicPortal, refreshAll])
 
-  // Supabase Realtime aboneliği (Yeni duyuru / ödev / etkinlik / tatil / PDF bildirimleri)
+  // Supabase Realtime aboneliği (Yalnızca gerçek Supabase bağlantısında çalışır)
   useEffect(() => {
     const client = supabase
-    if (!client || !user || !canReadBasicPortal) return
+    if (isFallbackMode || !client || !user || !canReadBasicPortal) return
 
     const channel = client
       .channel(`portal-realtime-${user.id}`)
@@ -334,11 +384,22 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     return () => {
       void client.removeChannel(channel)
     }
-  }, [user, canReadBasicPortal, isActiveAccount, pushToast, refreshAll])
+  }, [isFallbackMode, user, canReadBasicPortal, isActiveAccount, pushToast, refreshAll])
 
-  // Kişisel Ödev Tamamlama (Bulut Senkronlu)
+  // Kişisel Ödev Tamamlama (Demo modunda localStorage, gerçek modda Supabase bulut senkronlu)
   const toggleTaskCompletion = useCallback(
     async (taskId: string) => {
+      if (isFallbackMode) {
+        setDemoCompletedIdsArr((prev) => {
+          const next = prev.includes(taskId)
+            ? prev.filter((id) => id !== taskId)
+            : [...prev, taskId]
+          saveDemoCompletedTaskIds(next)
+          return next
+        })
+        return
+      }
+
       if (!supabase || !user || !isActiveAccount) {
         pushToast(
           'İşlem Kısıtlı',
@@ -385,12 +446,16 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [user, isActiveAccount, persistSnapshot, pushToast]
+    [isFallbackMode, user, isActiveAccount, persistSnapshot, pushToast]
   )
 
-  // Güvenli PDF İndirme / Önizleme URL Çözümleyici (Private Storage Signed URL + HTTPS doğrulama)
+  // Güvenli PDF İndirme / Önizleme URL Çözümleyici
   const resolvePdfAccessUrl = useCallback(
     async (pdf: PdfItem): Promise<{ url?: string; error?: string }> => {
+      if (isFallbackMode) {
+        return { error: PREVIEW_WRITE_DISABLED_MESSAGE }
+      }
+
       if (!supabase || !isActiveAccount) {
         return { error: 'Bu kaynağa erişim yetkiniz bulunmuyor.' }
       }
@@ -416,12 +481,17 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       }
       return { url: check.data }
     },
-    [isActiveAccount]
+    [isFallbackMode, isActiveAccount]
   )
 
   // Admin: Duyuru Güncelleme
   const saveAnnouncement = useCallback(
     async (content: string): Promise<{ ok: boolean; error?: string }> => {
+      if (isFallbackMode) {
+        notifyPreviewReadOnly()
+        return { ok: false, error: PREVIEW_WRITE_DISABLED_MESSAGE }
+      }
+
       if (!supabase || !user || !isAdminAccount) {
         return { ok: false, error: 'Yalnızca aktif yöneticiler duyuru düzenleyebilir.' }
       }
@@ -464,7 +534,15 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       await refreshAll()
       return { ok: true }
     },
-    [user, isAdminAccount, announcement, pushToast, refreshAll]
+    [
+      isFallbackMode,
+      notifyPreviewReadOnly,
+      user,
+      isAdminAccount,
+      announcement,
+      pushToast,
+      refreshAll,
+    ]
   )
 
   // Admin: Ödev / Etkinlik / Tatil Ekleme & Düzenleme
@@ -473,6 +551,11 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       values: CalendarFormValues,
       editingId?: string
     ): Promise<{ ok: boolean; error?: string }> => {
+      if (isFallbackMode) {
+        notifyPreviewReadOnly()
+        return { ok: false, error: PREVIEW_WRITE_DISABLED_MESSAGE }
+      }
+
       if (!supabase || !user || !isAdminAccount) {
         return { ok: false, error: 'Bu işlem için yönetici yetkisi gereklidir.' }
       }
@@ -526,7 +609,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       await refreshAll()
       return { ok: true }
     },
-    [user, isAdminAccount, pushToast, refreshAll]
+    [isFallbackMode, notifyPreviewReadOnly, user, isAdminAccount, pushToast, refreshAll]
   )
 
   // Admin: Ödev / Etkinlik / Tatil Silme
@@ -535,6 +618,11 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       category: CalendarCategory,
       id: string
     ): Promise<{ ok: boolean; error?: string }> => {
+      if (isFallbackMode) {
+        notifyPreviewReadOnly()
+        return { ok: false, error: PREVIEW_WRITE_DISABLED_MESSAGE }
+      }
+
       if (!supabase || !isAdminAccount) {
         return { ok: false, error: 'Bu işlem için yönetici yetkisi gereklidir.' }
       }
@@ -549,15 +637,20 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       await refreshAll()
       return { ok: true }
     },
-    [isAdminAccount, pushToast, refreshAll]
+    [isFallbackMode, notifyPreviewReadOnly, isAdminAccount, pushToast, refreshAll]
   )
 
-  // Admin: PDF Ekleme / Düzenleme (Supabase Storage Yükleme + Harici HTTPS URL)
+  // Admin: PDF Ekleme / Düzenleme
   const savePdfItem = useCallback(
     async (
       values: PdfFormValues,
       editingPdf?: PdfItem | null
     ): Promise<{ ok: boolean; error?: string }> => {
+      if (isFallbackMode) {
+        notifyPreviewReadOnly()
+        return { ok: false, error: PREVIEW_WRITE_DISABLED_MESSAGE }
+      }
+
       if (!supabase || !user || !isAdminAccount) {
         return { ok: false, error: 'Yalnızca yöneticiler PDF arşivi yönetebilir.' }
       }
@@ -600,7 +693,6 @@ export function PortalProvider({ children }: { children: ReactNode }) {
           return { ok: false, error: `Dosya yüklenemedi: ${uploadErr.message}` }
         }
 
-        // Düzenleme sırasında yeni dosya yüklendiyse eski Storage dosyasını temizle
         if (editingPdf?.storage_path && editingPdf.storage_path !== storagePath) {
           await supabase.storage.from('pdfs').remove([editingPdf.storage_path])
         }
@@ -609,7 +701,6 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         finalFileSize = values.file.size
         finalFileUrl = `${supabaseProjectUrl}/storage/v1/object/authenticated/pdfs/${storagePath}`
       } else if (metaCheck.data.external_url) {
-        // Harici bağlantıya geçildiyse varsa eski Storage nesnesini temizle
         if (editingPdf?.storage_path) {
           await supabase.storage.from('pdfs').remove([editingPdf.storage_path])
         }
@@ -656,12 +747,17 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       await refreshAll()
       return { ok: true }
     },
-    [user, isAdminAccount, pushToast, refreshAll]
+    [isFallbackMode, notifyPreviewReadOnly, user, isAdminAccount, pushToast, refreshAll]
   )
 
   // Admin: PDF Silme
   const deletePdfItem = useCallback(
     async (pdf: PdfItem): Promise<{ ok: boolean; error?: string }> => {
+      if (isFallbackMode) {
+        notifyPreviewReadOnly()
+        return { ok: false, error: PREVIEW_WRITE_DISABLED_MESSAGE }
+      }
+
       if (!supabase || !isAdminAccount) {
         return { ok: false, error: 'Yalnızca yöneticiler PDF silebilir.' }
       }
@@ -677,7 +773,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       await refreshAll()
       return { ok: true }
     },
-    [isAdminAccount, pushToast, refreshAll]
+    [isFallbackMode, notifyPreviewReadOnly, isAdminAccount, pushToast, refreshAll]
   )
 
   // Admin: Tüm Kullanıcı Profillerini Listeleme
@@ -685,6 +781,10 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     data: Profile[]
     error?: string
   }> => {
+    if (isFallbackMode && fallbackDataset) {
+      return { data: fallbackDataset.demoProfiles }
+    }
+
     if (!supabase || !isAdminAccount) {
       return { data: [], error: 'Yetkisiz erişim.' }
     }
@@ -698,14 +798,19 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       return { data: [], error: error.message }
     }
     return { data: (data as Profile[]) ?? [] }
-  }, [isAdminAccount])
+  }, [isFallbackMode, fallbackDataset, isAdminAccount])
 
-  // Admin: Kullanıcı Moderasyonu (Aktifleştir / Kısıtla / Devre Dışı Bırak / Rol Değiştir)
+  // Admin: Kullanıcı Moderasyonu
   const moderateUserProfile = useCallback(
     async (
       targetUserId: string,
       updates: { status?: AccountStatus; role?: UserRole }
     ): Promise<{ ok: boolean; data?: Profile; error?: string }> => {
+      if (isFallbackMode) {
+        notifyPreviewReadOnly()
+        return { ok: false, error: PREVIEW_WRITE_DISABLED_MESSAGE }
+      }
+
       if (!supabase || !user || !isAdminAccount) {
         return { ok: false, error: 'Bu işlem için yönetici yetkisi gereklidir.' }
       }
@@ -736,11 +841,14 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       pushToast('Kullanıcı Güncellendi', 'Yetki ve durum değişikliği uygulandı.', 'success')
       return { ok: true, data: data as Profile }
     },
-    [user, isAdminAccount, pushToast]
+    [isFallbackMode, notifyPreviewReadOnly, user, isAdminAccount, pushToast]
   )
 
-  const resolvedAnnouncement = useMemo<Announcement>(
-    () =>
+  const resolvedAnnouncement = useMemo<Announcement>(() => {
+    if (isFallbackMode && fallbackDataset) {
+      return fallbackDataset.announcement
+    }
+    return (
       announcement ?? {
         id: 'default-announcement',
         content: DEFAULT_ANNOUNCEMENT_TEXT,
@@ -748,22 +856,33 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         updated_by: null,
         created_at: '2026-09-07T08:30:00.000Z',
         updated_at: '2026-09-07T08:30:00.000Z',
-      },
-    [announcement]
-  )
+      }
+    )
+  }, [isFallbackMode, fallbackDataset, announcement])
 
-  const completedTaskIds = useMemo(() => new Set(completedIdsArr), [completedIdsArr])
+  const resolvedTasks = isFallbackMode && fallbackDataset ? fallbackDataset.tasks : tasks
+  const resolvedEvents =
+    isFallbackMode && fallbackDataset ? fallbackDataset.events : events
+  const resolvedHolidays =
+    isFallbackMode && fallbackDataset ? fallbackDataset.holidays : holidays
+  const resolvedPdfs = isFallbackMode && fallbackDataset ? fallbackDataset.pdfs : pdfs
+
+  const completedTaskIds = useMemo(
+    () => new Set(isFallbackMode ? demoCompletedIdsArr : completedIdsArr),
+    [isFallbackMode, demoCompletedIdsArr, completedIdsArr]
+  )
 
   const value = useMemo<PortalContextValue>(
     () => ({
+      isFallbackMode,
       announcement: resolvedAnnouncement,
-      tasks,
-      events,
-      holidays,
-      pdfs,
+      tasks: resolvedTasks,
+      events: resolvedEvents,
+      holidays: resolvedHolidays,
+      pdfs: resolvedPdfs,
       completedTaskIds,
-      syncState,
-      initialLoading,
+      syncState: isFallbackMode ? 'offline' : syncState,
+      initialLoading: isFallbackMode ? false : initialLoading,
       toasts,
       pushToast,
       dismissToast,
@@ -779,11 +898,12 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       moderateUserProfile,
     }),
     [
+      isFallbackMode,
       resolvedAnnouncement,
-      tasks,
-      events,
-      holidays,
-      pdfs,
+      resolvedTasks,
+      resolvedEvents,
+      resolvedHolidays,
+      resolvedPdfs,
       completedTaskIds,
       syncState,
       initialLoading,
@@ -805,4 +925,3 @@ export function PortalProvider({ children }: { children: ReactNode }) {
 
   return <PortalContext.Provider value={value}>{children}</PortalContext.Provider>
 }
-
