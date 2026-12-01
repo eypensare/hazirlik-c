@@ -32,6 +32,7 @@ export interface PdfFormValues {
 }
 
 export interface PortalContextValue {
+  isFallbackMode: boolean
   announcement: Announcement | null
   tasks: TaskItem[]
   events: EventItem[]
