@@ -75,8 +75,10 @@ npm install
 4. Oluşan **Client ID** ve **Client Secret** değerlerini kopyalayın.
 5. Supabase Dashboard → **Authentication** → **Providers** → **Google** bölümünü etkinleştirip **Client ID** ve **Client Secret** değerlerini kaydedin.
 6. Supabase Dashboard → **Authentication** → **URL Configuration** bölümünde:
-   - **Site URL:** Canlı site adresiniz (yerel geliştirme için `http://localhost:5173`)
-   - **Redirect URLs:** `http://localhost:5173/**` ve canlı alan adınız `https://hazirlikc.ornek.com/**`
+   - **Site URL:** `https://eypensare.github.io/hazirlik-c/` (yerel geliştirme için `http://localhost:5173`)
+   - **Redirect URLs:**
+     - `https://eypensare.github.io/hazirlik-c/**`
+     - `http://localhost:5173/**`
 
 ### 4. Ortam Değişkenlerini (`.env`) Ayarlayın
 
@@ -107,6 +109,22 @@ where email = 'sizin-google-adresiniz@gmail.com';
 ```
 
 Artık alt/üst menüde **Yönetim** sekmesi açılacak; buradan diğer öğrencileri görüntüleyebilir, durumlarını yönetebilir veya yeni yöneticiler atayabilirsiniz.
+
+---
+
+## GitHub Pages Otomatik Dağıtım (GitHub Actions)
+
+Depoda bulunan [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) iş akışı, `main` dalına yapılan her `push` işleminde uygulamayı derleyip `https://eypensare.github.io/hazirlik-c/` adresinde otomatik yayınlar.
+
+1. **GitHub Pages Kaynağını Aktifleştirin:**
+   - GitHub deponuzda **Settings → Pages** sekmesine gidin.
+   - **Build and deployment → Source** açılır menüsünden **GitHub Actions** seçeneğini işaretleyin.
+2. **GitHub Actions Gizli Değişkenlerini (`Secrets`) Ekleyin:**
+   - **Settings → Secrets and variables → Actions → New repository secret** adımlarını izleyin ve şu iki değişkeni ekleyin:
+     - `VITE_SUPABASE_URL`: Supabase proje URL'iniz (`https://<PROJE_ID>.supabase.co`)
+     - `VITE_SUPABASE_ANON_KEY`: Supabase `anon` (public) anahtarınız
+3. **Yayınlama:**
+   - `main` dalına yeni bir commit gönderdiğinizde veya **Actions → GitHub Pages Dağıtımı → Run workflow** butonuna tıkladığınızda derleme ve dağıtım otomatik tamamlanır.
 
 ---
 
