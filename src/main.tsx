@@ -5,9 +5,12 @@ import App from './App'
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      // Service Worker desteklenmeyen ortamlarda sessizce devam et
-    })
+    const baseUrl = import.meta.env.BASE_URL
+    navigator.serviceWorker
+      .register(`${baseUrl}sw.js`, { scope: baseUrl })
+      .catch(() => {
+        // Service Worker desteklenmeyen ortamlarda sessizce devam et
+      })
   })
 }
 
