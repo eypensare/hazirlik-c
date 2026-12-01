@@ -1,8 +1,11 @@
 import {
   CalendarDays,
   Clock,
+  Eye,
   FileText,
+  Info,
   LayoutGrid,
+  LogIn,
   LogOut,
   Moon,
   RefreshCw,
@@ -11,6 +14,7 @@ import {
   Sun,
   WifiOff,
 } from 'lucide-react'
+import { PREVIEW_MODE_BANNER_TEXT } from '../../data/fallbackData'
 import {
   SCHOOL_CLASS_NAME,
   SCHOOL_COMPACT_NAME,
@@ -26,6 +30,7 @@ interface HeaderProps {
   onToggleTheme: () => void
   profile: Profile
   syncState: SyncState
+  isFallbackMode?: boolean
   onRefresh: () => void
   onSignOut: () => void
 }
@@ -37,6 +42,7 @@ export function Header({
   onToggleTheme,
   profile,
   syncState,
+  isFallbackMode = false,
   onRefresh,
   onSignOut,
 }: HeaderProps) {
@@ -57,8 +63,9 @@ export function Header({
         ? 'bg-red-500'
         : 'bg-emerald-400'
 
-  const syncLabel =
-    syncState === 'syncing'
+  const syncLabel = isFallbackMode
+    ? 'Önizleme Modu'
+    : syncState === 'syncing'
       ? 'Yenileniyor'
       : syncState === 'offline'
         ? 'Çevrimdışı Önbellek'
@@ -107,14 +114,20 @@ export function Header({
                 <button
                   type="button"
                   onClick={onRefresh}
-                  title="Bulut verisini şimdi yenile"
+                  title={
+                    isFallbackMode
+                      ? 'Önizleme verileri aktif'
+                      : 'Bulut verisini şimdi yenile'
+                  }
                   className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold transition hover:opacity-80"
                   style={{
                     backgroundColor: 'var(--bg-subtle)',
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  {syncState === 'offline' ? (
+                  {isFallbackMode ? (
+                    <Eye className="h-3 w-3" style={{ color: 'var(--accent)' }} />
+                  ) : syncState === 'offline' ? (
                     <WifiOff className="h-3 w-3 text-red-400" />
                   ) : syncState === 'syncing' ? (
                     <RefreshCw className="h-3 w-3 animate-spin text-amber-400" />
@@ -155,9 +168,7 @@ export function Header({
 
           {/* Sağ Aksiyonlar: Kullanıcı Rozeti, Tema & Çıkış */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <div
-              className="surface-subtle hidden items-center gap-2 rounded-xl px-3 py-2 text-xs md:flex"
-            >
+            <div className="surface-subtle hidden items-center gap-2 rounded-xl px-3 py-2 text-xs md:flex">
               <span className="max-w-[140px] truncate font-bold">
                 {profile.first_name} {profile.last_name}
               </span>
@@ -170,10 +181,22 @@ export function Header({
               >
                 #{profile.school_number}
               </span>
-              {isAdmin && (
-                <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-400 uppercase">
-                  Yönetici
+              {isFallbackMode ? (
+                <span
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-extrabold uppercase"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  Demo
                 </span>
+              ) : (
+                isAdmin && (
+                  <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-400 uppercase">
+                    Yönetici
+                  </span>
+                )
               )}
             </div>
 
@@ -196,19 +219,52 @@ export function Header({
               type="button"
               id="btn-header-signout"
               onClick={onSignOut}
-              className="touch-target surface-subtle inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-bold transition hover:border-red-500/40 hover:text-red-400"
-              aria-label="Hesaptan çıkış yap"
-              title="Çıkış Yap"
+              className={`touch-target surface-subtle inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-bold transition ${
+                isFallbackMode
+                  ? 'hover:opacity-85'
+                  : 'hover:border-red-500/40 hover:text-red-400'
+              }`}
+              aria-label={isFallbackMode ? 'Bulut giriş bilgisi' : 'Hesaptan çıkış yap'}
+              title={isFallbackMode ? 'Google Girişi' : 'Çıkış Yap'}
             >
-              <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Çıkış</span>
+              {isFallbackMode ? (
+                <>
+                  <LogIn className="h-4 w-4" style={{ color: 'var(--accent)' }} />
+                  <span className="hidden sm:inline">Giriş</span>
+                </>
+              ) : (
+                <>
+                  <LogOut className="h-4 w-4" />
+                  <span className="hidden sm:inline">Çıkış</span>
+                </>
+              )}
             </button>
           </div>
         </div>
       </header>
 
+      {/* Önizleme (Fallback / Demo) Modu Kapatılamayan Üst Bilgi Şeridi */}
+      {isFallbackMode && (
+        <div
+          role="status"
+          id="banner-preview-mode"
+          className="border-b px-4 py-2.5"
+          style={{
+            backgroundColor: 'var(--accent-soft)',
+            borderColor: 'var(--accent-border)',
+          }}
+        >
+          <div className="mx-auto flex max-w-7xl items-center gap-2.5 text-xs font-semibold">
+            <Info className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
+            <p className="leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+              {PREVIEW_MODE_BANNER_TEXT}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Kısıtlı Hesap ('restricted') Üst Uyarı Şeridi */}
-      {profile.status === 'restricted' && (
+      {!isFallbackMode && profile.status === 'restricted' && (
         <div
           role="status"
           id="banner-restricted-account"
