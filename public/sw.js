@@ -1,11 +1,24 @@
-const CACHE_NAME = 'ytu-macka-hazirlik-c-shell-v1';
-const APP_SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest'];
+const CACHE_NAME = 'ytu-macka-hazirlik-c-shell-v2';
+
+function getScopeBasePath() {
+  const scopeUrl = new URL(self.registration.scope);
+  return scopeUrl.pathname.endsWith('/')
+    ? scopeUrl.pathname
+    : `${scopeUrl.pathname}/`;
+}
 
 self.addEventListener('install', (event) => {
+  const basePath = getScopeBasePath();
+  const appShellAssets = [
+    basePath,
+    `${basePath}index.html`,
+    `${basePath}manifest.webmanifest`,
+  ];
+
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      .then((cache) => cache.addAll(appShellAssets))
       .then(() => self.skipWaiting())
   );
 });
@@ -44,14 +57,17 @@ self.addEventListener('fetch', (event) => {
 
   // Gezinme (HTML) istekleri: Önce ağ, çevrimdışıysa uygulama kabuğu (App Shell)
   if (request.mode === 'navigate') {
+    const indexKey = `${getScopeBasePath()}index.html`;
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(indexKey, copy));
+          }
           return response;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match(indexKey))
     );
     return;
   }
