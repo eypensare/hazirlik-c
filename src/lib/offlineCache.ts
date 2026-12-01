@@ -3,6 +3,7 @@ import type {
   EventItem,
   HolidayItem,
   PdfItem,
+  Profile,
   TaskItem,
   ThemeMode,
 } from '../types/portal'
@@ -11,6 +12,7 @@ const THEME_KEY = 'ytu_macka_theme_v2'
 const CACHE_PREFIX = 'ytu_macka_portal_cache_v2_'
 
 export interface CachedPortalSnapshot {
+  profile?: Profile | null
   announcement: Announcement | null
   tasks: TaskItem[]
   events: EventItem[]
@@ -49,6 +51,7 @@ export function loadUserPortalCache(userId: string): CachedPortalSnapshot | null
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<CachedPortalSnapshot>
     return {
+      profile: parsed.profile ?? null,
       announcement: parsed.announcement ?? null,
       tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
       events: Array.isArray(parsed.events) ? parsed.events : [],
