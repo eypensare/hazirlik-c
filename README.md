@@ -1,4 +1,4 @@
-# Yıldız Teknik Üniversitesi Maçka Mesleki ve Teknik Anadolu Lisesi — Hazırlık C Portalı
+# Yıldız Teknik Üniversitesi Maçka Mesleki ve Teknik Anadolu Lisesi • Hazırlık C Portalı
 
 <p align="center">
   <img src="https://i.ibb.co/Q7v8LSGr/ytumackamtal.png" alt="YTÜ Maçka MTAL Logo" width="96" height="96" />
