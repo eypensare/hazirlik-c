@@ -18,6 +18,12 @@ import {
   toSafePdfPreviewUrl,
   validatePdfFile,
 } from '../lib/validation'
+import {
+  buildFallbackPortalData,
+  PREVIEW_MODE_BANNER_TEXT,
+  PREVIEW_WRITE_DISABLED_MESSAGE,
+} from '../data/fallbackData'
+import { saveUserPortalCache } from '../lib/offlineCache'
 import type { Profile } from '../types/portal'
 
 // Supabase istemcisini senaryo bazlı simüle et
@@ -25,10 +31,12 @@ const mockState: {
   sessionUser: { id: string; email: string } | null
   profile: Profile | null
   allProfiles: Profile[]
+  simulateUnreachable: boolean
 } = {
   sessionUser: null,
   profile: null,
   allProfiles: [],
+  simulateUnreachable: false,
 }
 
 vi.mock('../lib/supabase', () => {
@@ -44,6 +52,9 @@ vi.mock('../lib/supabase', () => {
     builder.order = () => builder
     builder.limit = () => builder
     builder.maybeSingle = async () => {
+      if (mockState.simulateUnreachable) {
+        throw new TypeError('Failed to fetch')
+      }
       if (table === 'profiles') {
         return { data: mockState.profile, error: null }
       }
@@ -264,16 +275,18 @@ describe('3. Tüm Yetki ve Güvenlik Senaryoları (6 Rol/Durum)', () => {
     mockState.sessionUser = null
     mockState.profile = null
     mockState.allProfiles = []
+    mockState.simulateUnreachable = false
   })
 
   afterEach(() => {
     cleanup()
   })
 
-  it('Senaryo 1 (Anonim): Resmi okul adı ve Google ile Giriş ekranını gösterir', async () => {
+  it('Senaryo 1 (Anonim - Supabase Erişilebilir): Örnek veri GÖSTERMEZ, Google ile Giriş ekranını açar', async () => {
     render(<App />)
     expect(await screen.findByText(SCHOOL_FULL_NAME)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Google ile Giriş Yap/i })).toBeInTheDocument()
+    expect(screen.queryByText(PREVIEW_MODE_BANNER_TEXT)).not.toBeInTheDocument()
   })
 
   it('Senaryo 2 (Onboarding Bekleyen): Profil tamamlanmadan portala erişimi engeller', async () => {
@@ -414,5 +427,80 @@ describe('3. Tüm Yetki ve Güvenlik Senaryoları (6 Rol/Durum)', () => {
     expect(screen.getByText(/Kendi Hesabınız \(Korumalı\)/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Kısıtla/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Devre Dışı Bırak/i })).toBeInTheDocument()
+    expect(screen.queryByText(PREVIEW_MODE_BANNER_TEXT)).not.toBeInTheDocument()
+  })
+
+  it('Senaryo 7 (Fallback / Demo Modu): Supabase erişilemezse örnek verileri, üst şeridi, yerel checkbox senkronunu ve yazma uyarısını çalıştırır', async () => {
+    mockState.simulateUnreachable = true
+
+    const ds = buildFallbackPortalData()
+    expect(ds.tasks.length).toBeGreaterThanOrEqual(4)
+    expect(ds.events).toHaveLength(2)
+    expect(ds.holidays).toHaveLength(2)
+    expect(new Set(ds.pdfs.map((p) => p.subject)).size).toBe(6)
+
+    render(<App />)
+
+    expect(await screen.findByText(PREVIEW_MODE_BANNER_TEXT)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Unit 4 Workbook & Reading Kelime Analizi/i)
+    ).toBeInTheDocument()
+
+    // Yerel checkbox işaretleme localStorage'a kaydedilir
+    const checkboxBtn = screen.getByRole('button', {
+      name: /Unit 4 Workbook & Reading Kelime Analizi ödevini tamamlandı olarak işaretle/i,
+    })
+    fireEvent.click(checkboxBtn)
+    expect(localStorage.getItem('ytu_macka_demo_completed_tasks_v1')).toContain(
+      'demo-task-main'
+    )
+
+    // Yazma işlemi denendiğinde nazik uyarı verir
+    fireEvent.click(screen.getByLabelText('Sınıf duyurusunu düzenle'))
+    fireEvent.click(screen.getByRole('button', { name: /Duyuruyu Yayınla/i }))
+    expect(
+      await screen.findByText(PREVIEW_WRITE_DISABLED_MESSAGE)
+    ).toBeInTheDocument()
+  })
+
+  it('Senaryo 8 (Gerçek Önbellek Koruması): Gerçek yerel verisi olan kullanıcı çevrimdışı olduğunda demo veriye düşmez', async () => {
+    const cachedProfile: Profile = {
+      id: 'u-cached',
+      email: 'gercek@ogrenci.com',
+      first_name: 'Selin',
+      last_name: 'Aydın',
+      school_number: '142',
+      role: 'student',
+      status: 'active',
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    }
+    saveUserPortalCache('u-cached', {
+      profile: cachedProfile,
+      announcement: {
+        id: 'real-ann',
+        content: 'Gerçek önbellekteki sınıf duyurusu.',
+        is_active: true,
+        updated_by: null,
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+      },
+      tasks: [],
+      events: [],
+      holidays: [],
+      pdfs: [],
+      completedTaskIds: [],
+    })
+
+    mockState.sessionUser = { id: 'u-cached', email: 'gercek@ogrenci.com' }
+    mockState.simulateUnreachable = true
+
+    render(<App />)
+
+    expect(
+      await screen.findByText('Gerçek önbellekteki sınıf duyurusu.')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(PREVIEW_MODE_BANNER_TEXT)).not.toBeInTheDocument()
   })
 })
+
