@@ -3,7 +3,6 @@ import { ArrowRight, FileText } from 'lucide-react'
 import { DisabledAccountScreen } from './components/auth/DisabledAccountScreen'
 import { LoginScreen } from './components/auth/LoginScreen'
 import { OnboardingScreen } from './components/auth/OnboardingScreen'
-import { SetupRequiredScreen } from './components/auth/SetupRequiredScreen'
 import { BottomNav } from './components/layout/BottomNav'
 import { Footer } from './components/layout/Footer'
 import { Header } from './components/layout/Header'
@@ -20,6 +19,10 @@ import { AuthProvider } from './context/AuthContext'
 import { useAuth } from './context/authContextDef'
 import { PortalProvider } from './context/PortalContext'
 import { usePortal } from './context/portalContextDef'
+import {
+  DEMO_PREVIEW_PROFILE,
+  PREVIEW_WRITE_DISABLED_MESSAGE,
+} from './data/fallbackData'
 import {
   SCHOOL_FULL_NAME,
   SCHOOL_LOGO_URL,
@@ -44,17 +47,33 @@ function PortalWorkspace({
   onToggleTheme: () => void
   onSignOut: () => void
 }) {
-  const { syncState, refreshAll, toasts, dismissToast, pdfs } = usePortal()
+  const {
+    isFallbackMode,
+    syncState,
+    refreshAll,
+    toasts,
+    pushToast,
+    dismissToast,
+    pdfs,
+  } = usePortal()
   const [activeTab, setActiveTab] = useState<NavTab>('overview')
 
   const isAdmin = profile.role === 'admin' && profile.status === 'active'
-  const isRestricted = profile.status === 'restricted'
+  const isRestricted = !isFallbackMode && profile.status === 'restricted'
   const currentTab: NavTab = activeTab === 'admin' && !isAdmin ? 'overview' : activeTab
 
   const selectTab = (next: NavTab) => {
     if (next === 'admin' && !isAdmin) return
     setActiveTab(next)
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleHeaderAccountAction = () => {
+    if (isFallbackMode) {
+      pushToast('Önizleme Modu', PREVIEW_WRITE_DISABLED_MESSAGE, 'warning')
+      return
+    }
+    onSignOut()
   }
 
   return (
@@ -66,8 +85,15 @@ function PortalWorkspace({
         onToggleTheme={onToggleTheme}
         profile={profile}
         syncState={syncState}
-        onRefresh={() => void refreshAll()}
-        onSignOut={onSignOut}
+        isFallbackMode={isFallbackMode}
+        onRefresh={() => {
+          if (isFallbackMode) {
+            pushToast('Önizleme Modu', PREVIEW_WRITE_DISABLED_MESSAGE, 'info')
+            return
+          }
+          void refreshAll()
+        }}
+        onSignOut={handleHeaderAccountAction}
       />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -195,7 +221,7 @@ function PortalWorkspace({
 }
 
 function AppGatekeeper() {
-  const { isConfigured, user, profile, loading, signOut } = useAuth()
+  const { isFallbackMode, user, profile, loading, signOut } = useAuth()
   const [theme, setTheme] = useState<ThemeMode>(() => getSavedTheme())
 
   useEffect(() => {
@@ -206,11 +232,7 @@ function AppGatekeeper() {
     setTheme((cur) => (cur === 'dark' ? 'light' : 'dark'))
   }
 
-  if (!isConfigured) {
-    return <SetupRequiredScreen theme={theme} onToggleTheme={toggleTheme} />
-  }
-
-  if (loading) {
+  if (loading && !isFallbackMode) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 px-4">
         <img
@@ -225,16 +247,30 @@ function AppGatekeeper() {
     )
   }
 
+  // YALNIZCA Supabase ortam değişkenleri eksikse veya Supabase sunucusuna hiç ulaşılamıyorsa:
+  // Kurulum ekranında kilitlemek yerine tüm arayüzü gezilebilir Önizleme (Fallback) Modunda aç.
+  if (isFallbackMode) {
+    return (
+      <PortalProvider>
+        <PortalWorkspace
+          profile={DEMO_PREVIEW_PROFILE}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onSignOut={() => {}}
+        />
+      </PortalProvider>
+    )
+  }
+
+  // Normal Çalışma (Supabase Aktif & Erişilebilir): %100 Gerçek Auth + Onboarding + RLS
   if (!user || !profile) {
     return <LoginScreen theme={theme} onToggleTheme={toggleTheme} />
   }
 
-  // Devre dışı ('disabled') hesaplar hiçbir ekran veya veriye erişemez
   if (profile.status === 'disabled') {
     return <DisabledAccountScreen />
   }
 
-  // Zorunlu İlk Kayıt (Onboarding) Kapısı
   if (!isProfileOnboarded(profile)) {
     return <OnboardingScreen />
   }
